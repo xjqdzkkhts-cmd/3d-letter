@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>3D Letter - Winter Blue</title>
+  <style>
+    /* 【修改点1】网页背景色改为深蓝色 */
+    html, body { height: 100%; margin: 0; background: #051024; overflow: hidden; }
+    #app { position: fixed; inset: 0; }
+    
+    .hint{
+      position: fixed; left: 12px; bottom: 12px;
+      color: rgba(255,255,255,.6); font: 12px/1.4 system-ui;
+      background: rgba(255,255,255,.1); padding: 8px 10px; border-radius: 6px;
+      backdrop-filter: blur(4px);
+      pointer-events: none;
+      user-select: none;
+    }
+  </style>
+  
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <div class="hint">拖拽旋转｜滚轮缩放｜右键平移</div>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+    const container = document.getElementById("app");
+    const scene = new THREE.Scene();
+
+    // 摄像机
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
+    camera.position.set(0, 0, 2.5);
+
+    // 渲染器
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    // 控制器
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.minDistance = 1.0;
+    controls.maxDistance = 6.0;
+
+    // -----------------------------------------------------------
+    // 【修改点2】3D背景球颜色改为深蓝色 (#051024)
+    // -----------------------------------------------------------
+    const bg = new THREE.Mesh(
+      new THREE.SphereGeometry(50, 32, 32),
+      new THREE.MeshBasicMaterial({ color: 0x051024, side: THREE.BackSide })
+    );
+    scene.add(bg);
+
+    // ❄️ 雪花贴图生成
+    function createSnowTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 32; canvas.height = 32;
+        const ctx = canvas.getContext('2d');
+        
+        const grad = ctx.createRadialGradient(16,16,0, 16,16,16);
+        grad.addColorStop(0, 'rgba(255,255,255,1)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 32, 32);
+        
+        return new THREE.CanvasTexture(canvas);
+    }
+
+    // ❄️ 雪花粒子系统
+    const snowCount = 1500; 
+    const snowGeo = new THREE.BufferGeometry();
+    const snowPos = new Float32Array(snowCount * 3);
+    const snowVel = new Float32Array(snowCount);    
+
+    for(let i = 0; i < snowCount; i++) {
+        snowPos[i*3+0] = (Math.random() - 0.5) * 10; 
+        snowPos[i*3+1] = (Math.random() - 0.5) * 10; 
+        snowPos[i*3+2] = (Math.random() - 0.5) * 10;
+        snowVel[i] = Math.random() * 0.02 + 0.005;
+    }
+
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+
+    const snowMat = new THREE.PointsMaterial({
+        color: 0xffffff,
+        size: 0.08,             
+        map: createSnowTexture(),
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,      
+        blending: THREE.AdditiveBlending
+    });
+
+    const snowSystem = new THREE.Points(snowGeo, snowMat);
+    scene.add(snowSystem);
+
+
+    // ✉️ 信纸加载
+    const frontUrl = "./front.jpg";
+    const backUrl  = "./back.jpg";
+    const loader = new THREE.TextureLoader();
+    
+    Promise.all([
+        new Promise(resolve => loader.load(frontUrl, resolve)),
+        new Promise(resolve => loader.load(backUrl, resolve))
+    ]).then(([frontTex, backTex]) => {
+        
+        [frontTex, backTex].forEach(t => {
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        });
+
+        // -----------------------------------------------------------
+        // 【注意】请确保这里是你之前填好的图片真实像素
+        // -----------------------------------------------------------
+        const imgPixelWidth = 1000;  
+        const imgPixelHeight = 1500; 
+        
+        const baseSize = 1.5; 
+        const aspect = imgPixelWidth / imgPixelHeight;
+        let w, h;
+        if (aspect >= 1) { w = baseSize; h = baseSize / aspect; } 
+        else { h = baseSize; w = baseSize * aspect; }
+        
+        const geo = new THREE.BoxGeometry(w, h, 0.01);
+
+        const sideMat = new THREE.MeshBasicMaterial({ color: 0xf2efe8 });
+        const frontMat = new THREE.MeshBasicMaterial({ map: frontTex });
+        const backMat  = new THREE.MeshBasicMaterial({ map: backTex });
+        const mats = [sideMat, sideMat, sideMat, sideMat, frontMat, backMat];
+
+        const letter = new THREE.Mesh(geo, mats);
+        scene.add(letter);
+        
+        letter.rotation.set(-0.1, Math.PI + 0.2, 0);
+
+    }).catch(err => {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(1,1,0.01), new THREE.MeshBasicMaterial({color:'red'}));
+        scene.add(box);
+    });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function tick() {
+        controls.update();
+
+        // 雪花循环动画
+        const positions = snowSystem.geometry.attributes.position.array;
+        for(let i = 0; i < snowCount; i++) {
+            positions[i*3 + 1] -= snowVel[i];
+            positions[i*3 + 0] += Math.sin(Date.now() * 0.001 + i) * 0.002;
+            if (positions[i*3 + 1] < -5) positions[i*3 + 1] = 5;
+        }
+        snowSystem.geometry.attributes.position.needsUpdate = true;
+
+        renderer.render(scene, camera);
+        requestAnimationFrame(tick);
+    }
+    tick();
+  </script>
+</body>
+</html>
